@@ -111,3 +111,7 @@ The following license files are bundled in this module and can be referenced in 
 2. Run `./gradlew generateLicenseResources` to generate and copy license files into `src/main/resources/licenses/`
 3. Commit the generated files
 4. The `check` task will automatically validate that committed license files are up-to-date via `validateLicenseFiles`
+
+Generated license files always use LF line endings, so `generateLicenseResources` produces the same files on Windows, macOS and Linux.
+`validateLicenseFiles` compares every license file and treats CRLF and LF line endings as equal,
+so it also passes on Windows, where Git can check out the committed files with CRLF line endings (for example, with `* text=auto`).

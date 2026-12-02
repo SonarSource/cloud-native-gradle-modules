@@ -34,6 +34,15 @@ dependencies {
     implementation(libs.apache.ivy)
     implementation(libs.shadow)
     implementation(libs.license.report)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(libs.assertj.core)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 configurations.all {
