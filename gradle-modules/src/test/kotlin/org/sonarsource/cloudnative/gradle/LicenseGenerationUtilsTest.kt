@@ -108,6 +108,16 @@ class LicenseGenerationUtilsTest {
     }
 
     @Test
+    fun `a missing file is not equal to an existing one`() {
+        val existing = createFile("existing.txt", "Line 1\n")
+        val missing = tempDir.resolve("missing.txt")
+
+        assertThat(areFilesEqual(existing, missing, File("LICENSE.txt"), logger)).isFalse()
+        assertThat(areFilesEqual(missing, existing, File("LICENSE.txt"), logger)).isFalse()
+        assertThat(areFilesEqual(missing, tempDir.resolve("also-missing.txt"), File("LICENSE.txt"), logger)).isFalse()
+    }
+
+    @Test
     fun `files that differ only in the trailing new line are not equal`() {
         val file1 = createFile("file1.txt", "Line 1\nLine 2\n")
         val file2 = createFile("file2.txt", "Line 1\nLine 2")

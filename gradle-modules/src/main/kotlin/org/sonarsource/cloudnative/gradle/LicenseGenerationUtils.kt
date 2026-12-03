@@ -76,6 +76,7 @@ fun areDirectoriesEqual(
  * Compares the content of two files, ignoring the difference between CRLF and LF line endings.
  * Generated license files always use LF line endings, but Git can check out the committed ones with CRLF
  * line endings on Windows (for example, with `* text=auto` in `.gitattributes`).
+ * Returns `false` when one of the files does not exist, so callers can report it as a validation failure.
  */
 fun areFilesEqual(
     file1: File,
@@ -83,6 +84,11 @@ fun areFilesEqual(
     relativePath: File,
     logger: Logger,
 ): Boolean {
+    val missingFiles = listOf(file1, file2).filterNot { it.isFile }
+    if (missingFiles.isNotEmpty()) {
+        logger.warn("File missing: $relativePath (${missingFiles.joinToString { it.path }})")
+        return false
+    }
     val content1 = toLfLineEndings(file1.readBytes())
     val content2 = toLfLineEndings(file2.readBytes())
     if (!content1.contentEquals(content2)) {
