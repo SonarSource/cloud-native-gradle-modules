@@ -225,8 +225,9 @@ class AnalyzerLicensingPackagingRenderer(
         val resourceAsStream = AnalyzerLicensingPackagingRenderer::class.java.getResourceAsStream("/licenses/$resourceFileName")
             ?: throw IOException("Resource not found for license: $resourceFileName")
         val content = resourceAsStream.use { it.readBytes() }
-        // The resource has CRLF line endings when this project is checked out on Windows with `* text=auto`.
-        // Normalize it to LF line endings, so the generated license files are the same on every OS.
+        // `.gitattributes` keeps the bundled licenses at LF line endings, also on Windows with `* text=auto`.
+        // Normalize the line endings anyway, in case the resource has CRLF line endings (for example, a checkout
+        // made without these attributes), so the generated license files are the same on every OS.
         writeLicenseFile(data, toLfLineEndings(content))
         return Status.success
     }
