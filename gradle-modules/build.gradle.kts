@@ -17,6 +17,7 @@
 plugins {
     `kotlin-dsl`
     `java-gradle-plugin`
+    jacoco
     alias(libs.plugins.spotless)
 }
 
@@ -43,6 +44,11 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+}
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports.xml.required.set(true)
 }
 
 configurations.all {
