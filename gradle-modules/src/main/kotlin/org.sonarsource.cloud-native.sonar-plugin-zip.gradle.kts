@@ -1,0 +1,135 @@
+/*
+ * SonarSource Cloud Native Gradle Modules
+ * Copyright (C) SonarSource Sàrl
+ * mailto:info AT sonarsource DOT com
+ *
+ * You can redistribute and/or modify this program under the terms of
+ * the Sonar Source-Available License Version 1, as published by SonarSource Sàrl.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the Sonar Source-Available License for more details.
+ *
+ * You should have received a copy of the Sonar Source-Available License
+ * along with this program; if not, see https://sonarsource.com/license/ssal/
+ */
+import java.util.jar.JarFile
+import org.sonarsource.cloudnative.gradle.PLUGIN_ZIP_PUBLICATION
+import org.sonarsource.cloudnative.gradle.PublishingConfiguration
+import org.sonarsource.cloudnative.gradle.SonarPluginZip
+import org.sonarsource.cloudnative.gradle.configureSonarPom
+import org.sonarsource.cloudnative.gradle.enforceSizeLimits
+import org.sonarsource.cloudnative.gradle.verifySonarPluginZip
+
+/**
+ * Builds a Sonar plugin as a ZIP, as `sonar-plugin-zip` packaging does in Maven:
+ * `<artifactId>-<version>.zip` holds `plugin/<artifactId>-<version>.jar` and the files under `resources/`, which the scanner
+ * downloads only when an analysis needs them. Apply it next to `org.sonarsource.cloud-native.sonar-plugin`.
+ */
+plugins {
+    id("org.sonarsource.cloud-native.base")
+}
+
+val sonarPluginZip = extensions.create<SonarPluginZip>("sonarPluginZip", copySpec())
+sonarPluginZip.excludeFromJar.convention(emptySet())
+sonarPluginZip.excludeFromJar.finalizeValueOnRead()
+sonarPluginZip.failOnDuplicatedResources.convention(false)
+sonarPluginZip.artifactId.convention(
+    provider {
+        val mainPublication = extensions.findByType<PublishingExtension>()
+            ?.publications
+            ?.withType<MavenPublication>()
+            ?.findByName("mavenJava")
+        "${mainPublication?.artifactId ?: project.name}-zip"
+    }
+)
+pluginManager.withPlugin("com.gradleup.shadow") {
+    // The Shadow plugin registers `shadowJar` once the Java plugin is applied
+    pluginManager.withPlugin("java") {
+        sonarPluginZip.pluginJar.convention(tasks.named<Jar>("shadowJar").flatMap { it.archiveFile })
+    }
+}
+
+val zipBaseName = sonarPluginZip.artifactId.zip(provider { project.version.toString() }) { artifactId, version -> "$artifactId-$version" }
+val jarFileName = zipBaseName.map { "$it.jar" }
+
+val pluginZipJar = tasks.register<Zip>("pluginZipJar") {
+    group = "build"
+    description = "Copies the plugin JAR without the entries of sonarPluginZip.excludeFromJar, for the ZIP of the plugin."
+
+    archiveFileName = jarFileName
+    destinationDirectory = layout.buildDirectory.dir("plugin-zip")
+    // A `Zip` task, unlike a `Jar` one, does not write its own manifest: the one of the plugin JAR is copied unchanged.
+    // It must stay the first entry, for `JarInputStream` to find it, while Gradle sorts the entries of reproducible archives.
+    // The entries of a ZIP tree are visited in alphabetical order, so the JAR is still the same between identical builds.
+    isReproducibleFileOrder = false
+    val pluginJarTree = zipTree(sonarPluginZip.pluginJar)
+    dependsOn(sonarPluginZip.pluginJar)
+    from(pluginJarTree) {
+        include(JarFile.MANIFEST_NAME)
+    }
+    from(pluginJarTree) {
+        exclude(JarFile.MANIFEST_NAME)
+        exclude(sonarPluginZip.excludeFromJar.get())
+    }
+}
+
+// The plugin JAR as is when nothing is excluded from it
+val zipJar = sonarPluginZip.excludeFromJar.flatMap { excludes ->
+    if (excludes.isEmpty()) sonarPluginZip.pluginJar else pluginZipJar.flatMap { it.archiveFile }
+}
+
+val pluginZip = tasks.register<Zip>("pluginZip") {
+    group = "build"
+    description = "Builds the ZIP of the plugin: the plugin JAR under plugin/ and static resources under resources/."
+
+    archiveFileName = zipBaseName.map { "$it.zip" }
+    destinationDirectory = layout.buildDirectory.dir("distributions")
+    val zipJarFileName = jarFileName
+    into("plugin") {
+        from(zipJar)
+        rename { zipJarFileName.get() }
+    }
+    into("resources") {
+        with(sonarPluginZip.resources)
+    }
+
+    val zipJarFile = zipJar.map { it.asFile }
+    val failOnDuplicatedResources = sonarPluginZip.failOnDuplicatedResources
+    val zipMinSize = sonarPluginZip.zipSize.min
+    val zipMaxSize = sonarPluginZip.zipSize.max
+    val jarMinSize = sonarPluginZip.jarSize.min
+    val jarMaxSize = sonarPluginZip.jarSize.max
+    inputs.property("failOnDuplicatedResources", failOnDuplicatedResources)
+    inputs.property("zipMinSize", zipMinSize).optional(true)
+    inputs.property("zipMaxSize", zipMaxSize).optional(true)
+    inputs.property("jarMinSize", jarMinSize).optional(true)
+    inputs.property("jarMaxSize", jarMaxSize).optional(true)
+    doLast {
+        val zipFile = archiveFile.get().asFile
+        verifySonarPluginZip(zipFile, zipJarFileName.get(), failOnDuplicatedResources.get(), logger)
+        enforceSizeLimits(zipJarFile.get(), jarMinSize.orNull, jarMaxSize.orNull, logger)
+        enforceSizeLimits(zipFile, zipMinSize.orNull, zipMaxSize.orNull, logger)
+    }
+}
+
+tasks.matching { it.name == "assemble" }.configureEach {
+    dependsOn(pluginZip)
+}
+
+pluginManager.withPlugin("maven-publish") {
+    // Signed like `mavenJava`: `publishing-configuration` signs every publication
+    val publication = extensions.getByType<PublishingExtension>().publications.create<MavenPublication>(PLUGIN_ZIP_PUBLICATION) {
+        artifact(pluginZip)
+    }
+    // MavenPublication.artifactId is not lazy
+    afterEvaluate {
+        publication.artifactId = sonarPluginZip.artifactId.get()
+    }
+    pluginManager.withPlugin("org.sonarsource.cloud-native.publishing-configuration") {
+        publication.pom {
+            configureSonarPom(extensions.getByType<PublishingConfiguration>(), project.description)
+        }
+    }
+}
