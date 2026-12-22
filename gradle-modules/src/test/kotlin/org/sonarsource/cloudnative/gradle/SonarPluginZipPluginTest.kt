@@ -267,6 +267,59 @@ class SonarPluginZipPluginTest {
     }
 
     @Test
+    fun `deploys the ZIP of a subproject that uses the Artifactory configuration of the root project`() {
+        projectDir.resolve("settings.gradle.kts").writeText("rootProject.name = \"sample\"\ninclude(\"sample-plugin\")\n")
+        projectDir.resolve("build.gradle.kts").writeText(
+            """
+            plugins {
+                id("org.sonarsource.cloud-native.artifactory-configuration")
+            }
+
+            artifactoryConfiguration {
+                buildName = "sample"
+                repoKeyEnv = "SAMPLE_DEPLOY_REPO"
+                usernameEnv = "SAMPLE_DEPLOY_USERNAME"
+                passwordEnv = "SAMPLE_DEPLOY_PASSWORD"
+            }
+            """.trimIndent()
+        )
+        projectDir.resolve("sample-plugin").mkdirs()
+        projectDir.resolve("sample-plugin/build.gradle.kts").writeText(
+            """
+            import org.jfrog.gradle.plugin.artifactory.task.ArtifactoryTask
+
+            plugins {
+                java
+                // Adds `mavenJava` and `artifactoryPublish`, which takes its defaults from the root project
+                id("org.sonarsource.cloud-native.publishing-configuration")
+                id("org.sonarsource.cloud-native.sonar-plugin-zip")
+            }
+
+            sonarPluginZip {
+                pluginJar = tasks.jar.flatMap { it.archiveFile }
+            }
+
+            // Registered after the listener of the Artifactory plugin, which applies the defaults to the task
+            gradle.projectsEvaluated {
+                val publications = tasks.named<ArtifactoryTask>("artifactoryPublish").get().publications.map { it.name }.sorted()
+                println("Publications of artifactoryPublish: ${'$'}publications")
+            }
+            """.trimIndent()
+        )
+
+        // The Artifactory plugin applies `defaults` only when a repository is configured; nothing is deployed
+        val deployEnvironment = mapOf(
+            "ARTIFACTORY_URL" to "https://artifactory.example.com/artifactory",
+            "SAMPLE_DEPLOY_REPO" to "sample-qa",
+            "SAMPLE_DEPLOY_USERNAME" to "sample-user",
+            "SAMPLE_DEPLOY_PASSWORD" to "not-a-password"
+        )
+        val result = runner("help").withEnvironment(System.getenv() + deployEnvironment).build()
+
+        assertThat(result.output).contains("Publications of artifactoryPublish: [mavenJava, pluginZip]")
+    }
+
+    @Test
     fun `names the ZIP after the configured artifactId`() {
         writeBuildScript(
             """

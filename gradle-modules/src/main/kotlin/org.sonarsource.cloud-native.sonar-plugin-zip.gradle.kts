@@ -52,6 +52,9 @@ pluginManager.withPlugin("com.gradleup.shadow") {
 }
 
 val zipBaseName = sonarPluginZip.artifactId.zip(provider { project.version.toString() }) { artifactId, version -> "$artifactId-$version" }
+// The JAR in the ZIP is named after the ZIP, whatever the name of the plugin JAR, as `ZipPackagingMojo` names it in Maven:
+// the release explodes the ZIP on binaries.sonarsource.com only when it holds `plugin/<name of the ZIP without .zip>.jar`,
+// and SonarQube for IDE downloads the JAR from that path.
 val jarFileName = zipBaseName.map { "$it.jar" }
 
 val pluginZipJar = tasks.register<Zip>("pluginZipJar") {
@@ -60,9 +63,11 @@ val pluginZipJar = tasks.register<Zip>("pluginZipJar") {
 
     archiveFileName = jarFileName
     destinationDirectory = layout.buildDirectory.dir("plugin-zip")
-    // A `Zip` task, unlike a `Jar` one, does not write its own manifest: the one of the plugin JAR is copied unchanged.
-    // It must stay the first entry, for `JarInputStream` to find it, while Gradle sorts the entries of reproducible archives.
-    // The entries of a ZIP tree are visited in alphabetical order, so the JAR is still the same between identical builds.
+    // This task writes the JAR that goes into the ZIP, not the ZIP: a copy of the plugin JAR without the excluded entries.
+    // It is a `Zip` task because a `Jar` task would write a new `META-INF/MANIFEST.MF` into that copy, instead of the manifest
+    // of the plugin JAR. `JarInputStream` reads the manifest only when it is one of the first entries of the JAR, so the copy
+    // starts with it: the entries keep the order of the specs below, while Gradle would sort them in a reproducible archive.
+    // The plugin JAR is always read in the same order, so identical builds still give the same JAR.
     isReproducibleFileOrder = false
     val pluginJarTree = zipTree(sonarPluginZip.pluginJar)
     dependsOn(sonarPluginZip.pluginJar)

@@ -64,9 +64,9 @@ project.afterEvaluate {
                 }
             }
             defaults {
-                // `org.sonarsource.cloud-native.sonar-plugin-zip` adds the publication of the ZIP
-                val hasPluginZip = publishing.publications.findByName(PLUGIN_ZIP_PUBLICATION) != null
-                publications(*listOfNotNull("mavenJava", PLUGIN_ZIP_PUBLICATION.takeIf { hasPluginZip }).toTypedArray())
+                // `org.sonarsource.cloud-native.sonar-plugin-zip` adds the publication of the ZIP. The Artifactory plugin looks up these
+                // names in the project of each task, also in subprojects that take these defaults, and skips the missing ones.
+                publications("mavenJava", PLUGIN_ZIP_PUBLICATION)
                 setProperties(
                     mapOf(
                         "build.name" to artifactoryConfiguration.buildName.get(),
