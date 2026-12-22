@@ -85,7 +85,7 @@ sonarPluginZip {
 | `failOnDuplicatedResources` | `Property<Boolean>`   | `false`                                   | Fail, instead of warning, when a file under `resources/` is also in the JAR at the same path.          |
 | `zipSize`, `jarSize`        | `min`, `max` in bytes | not checked                               | Size limits of the ZIP and of the JAR in the ZIP, checked as `enforceJarSize` does.                    |
 
-`excludeFromJar` is read when the tasks are configured, so set it in the build script, not in a task action.
+`excludeFromJar` is read when Gradle resolves the inputs of `pluginZip`, and cannot change afterwards, so set it in the build script, not in a task action.
 
 ### Layout and tasks
 

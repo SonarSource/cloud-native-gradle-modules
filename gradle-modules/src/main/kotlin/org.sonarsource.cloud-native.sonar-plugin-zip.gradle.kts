@@ -69,10 +69,16 @@ val pluginZipJar = tasks.register<Zip>("pluginZipJar") {
     from(pluginJarTree) {
         include(JarFile.MANIFEST_NAME)
     }
-    from(pluginJarTree) {
-        exclude(JarFile.MANIFEST_NAME)
-        exclude(sonarPluginZip.excludeFromJar.get())
+    // A provider, so that `excludeFromJar` is read once Gradle resolves the inputs of this task, not when it configures it:
+    // a build can create the task before its `sonarPluginZip {}` block runs.
+    val entriesAfterManifest = sonarPluginZip.excludeFromJar.map { excludes ->
+        pluginJarTree.matching {
+            exclude(JarFile.MANIFEST_NAME)
+            exclude(excludes)
+        }
     }
+    // The block makes it a child spec, copied after the one of the manifest; the task's own sources would come first
+    from(entriesAfterManifest) {}
 }
 
 // The plugin JAR as is when nothing is excluded from it

@@ -94,6 +94,26 @@ class SonarPluginZipPluginTest {
     }
 
     @Test
+    fun `excludes the entries configured after the tasks are created`() {
+        writeBuildScript(
+            """
+            // Creates and configures the tasks before `sonarPluginZip {}`, as another plugin or an IDE sync can do
+            tasks.withType<Zip>().all { }
+            sonarPluginZip {
+                pluginJar = tasks.jar.flatMap { it.archiveFile }
+                excludeFromJar.add("binaries/**")
+            }
+            """
+        )
+
+        gradle("pluginZip")
+
+        val jarEntries = jarEntryNames(zipEntryBytes(zip, "plugin/sample-plugin-zip-1.2.3.jar"))
+        assertThat(jarEntries.take(2)).containsExactly("META-INF/", JarFile.MANIFEST_NAME)
+        assertThat(jarEntries).contains("org/example/rules.json").noneMatch { it.startsWith("binaries/") }
+    }
+
+    @Test
     fun `packs the plugin JAR unchanged when nothing is excluded`() {
         writeBuildScript(
             """
